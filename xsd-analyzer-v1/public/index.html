@@ -1,0 +1,663 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>XSD Analyzer</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.0/font/bootstrap-icons.css" rel="stylesheet">
+    <style>
+        .upload-area {
+            border: 2px dashed #dee2e6;
+            border-radius: 10px;
+            padding: 2rem;
+            text-align: center;
+            transition: all 0.3s ease;
+            cursor: pointer;
+        }
+        .upload-area:hover {
+            border-color: #0d6efd;
+            background-color: #f8f9fa;
+        }
+        .upload-area.dragover {
+            border-color: #0d6efd;
+            background-color: #e3f2fd;
+        }
+        .summary-card {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+        }
+        .table-responsive {
+            max-height: 400px;
+        }
+        .json-viewer {
+            background-color: #f8f9fa;
+            border: 1px solid #dee2e6;
+            border-radius: 5px;
+            padding: 1rem;
+            max-height: 500px;
+            overflow-y: auto;
+            font-family: 'Courier New', monospace;
+            font-size: 0.9rem;
+        }
+        .parse-error {
+            color: #dc3545;
+            font-weight: bold;
+        }
+        .cycle-detected {
+            background-color: #fff3cd;
+            border-left: 4px solid #ffc107;
+        }
+        .orphan-type {
+            background-color: #f8d7da;
+            border-left: 4px solid #dc3545;
+        }
+        .unresolved-reference {
+            color: #dc3545;
+            font-style: italic;
+        }
+        .loading-spinner {
+            display: none;
+        }
+        .details-modal .modal-body {
+            max-height: 70vh;
+            overflow-y: auto;
+        }
+    </style>
+</head>
+<body>
+    <div class="container-fluid py-4">
+        <!-- Header -->
+        <div class="row mb-4">
+            <div class="col-12">
+                <h1 class="display-4 text-center mb-3">
+                    <i class="bi bi-file-earmark-code"></i> XSD Analyzer
+                </h1>
+                <p class="lead text-center text-muted">Upload and analyze XSD schema files with dependency tracking</p>
+            </div>
+        </div>
+
+        <!-- Upload Section -->
+        <div class="row mb-4">
+            <div class="col-lg-8 mx-auto">
+                <div class="card shadow">
+                    <div class="card-header">
+                        <h5 class="card-title mb-0">
+                            <i class="bi bi-cloud-upload"></i> Upload XSD Files
+                        </h5>
+                    </div>
+                    <div class="card-body">
+                        <form id="uploadForm">
+                            <!-- File Upload Area -->
+                            <div class="upload-area mb-3" id="uploadArea">
+                                <i class="bi bi-cloud-upload fs-1 text-muted mb-3"></i>
+                                <h5>Drag & Drop XSD files here</h5>
+                                <p class="text-muted">or click to browse files</p>
+                                <input type="file" id="fileInput" class="d-none" multiple accept=".xsd">
+                                <button type="button" class="btn btn-outline-primary" onclick="document.getElementById('fileInput').click()">
+                                    <i class="bi bi-folder2-open"></i> Browse Files
+                                </button>
+                            </div>
+                            
+                            <!-- Selected Files Display -->
+                            <div id="selectedFiles" class="mb-3" style="display: none;">
+                                <h6>Selected Files:</h6>
+                                <div id="fileList" class="list-group"></div>
+                            </div>
+
+                            <!-- Remote URLs -->
+                            <div class="mb-3">
+                                <label for="remoteUrls" class="form-label">
+                                    <i class="bi bi-link-45deg"></i> Remote XSD URLs (optional)
+                                </label>
+                                <textarea 
+                                    id="remoteUrls" 
+                                    class="form-control" 
+                                    rows="2" 
+                                    placeholder="Enter comma-separated URLs to fetch remote XSD files&#10;Example: https://example.com/schema1.xsd, https://example.com/schema2.xsd"
+                                ></textarea>
+                                <div class="form-text">Separate multiple URLs with commas</div>
+                            </div>
+
+                            <!-- Analyze Button -->
+                            <div class="d-grid">
+                                <button type="submit" class="btn btn-primary btn-lg" id="analyzeBtn">
+                                    <span class="loading-spinner">
+                                        <span class="spinner-border spinner-border-sm me-2" role="status"></span>
+                                    </span>
+                                    <i class="bi bi-search"></i> Analyze Schemas
+                                </button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Results Section -->
+        <div id="resultsSection" style="display: none;">
+            <!-- Summary Cards -->
+            <div class="row mb-4">
+                <div class="col-12">
+                    <div class="summary-card card text-white shadow">
+                        <div class="card-body">
+                            <div class="row text-center">
+                                <div class="col-md-2">
+                                    <h3 id="totalFiles">0</h3>
+                                    <p class="mb-0">Files</p>
+                                </div>
+                                <div class="col-md-2">
+                                    <h3 id="totalElements">0</h3>
+                                    <p class="mb-0">Elements</p>
+                                </div>
+                                <div class="col-md-2">
+                                    <h3 id="totalTypes">0</h3>
+                                    <p class="mb-0">Types</p>
+                                </div>
+                                <div class="col-md-2">
+                                    <h3 id="totalIncludes">0</h3>
+                                    <p class="mb-0">Includes</p>
+                                </div>
+                                <div class="col-md-2">
+                                    <h3 id="totalImports">0</h3>
+                                    <p class="mb-0">Imports</p>
+                                </div>
+                                <div class="col-md-2">
+                                    <h3 id="totalErrors" class="text-warning">0</h3>
+                                    <p class="mb-0">Parse Errors</p>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Alerts for Cycles and Orphans -->
+            <div id="alertsSection"></div>
+
+            <!-- Schema Overview Table -->
+            <div class="row mb-4">
+                <div class="col-12">
+                    <div class="card shadow">
+                        <div class="card-header d-flex justify-content-between align-items-center">
+                            <h5 class="card-title mb-0">
+                                <i class="bi bi-table"></i> Schema Overview
+                            </h5>
+                            <button class="btn btn-sm btn-outline-secondary" onclick="exportTableToCSV()">
+                                <i class="bi bi-download"></i> Export CSV
+                            </button>
+                        </div>
+                        <div class="card-body p-0">
+                            <div class="table-responsive">
+                                <table class="table table-hover mb-0" id="overviewTable">
+                                    <thead class="table-light">
+                                        <tr>
+                                            <th>Filename</th>
+                                            <th>Target Namespace</th>
+                                            <th>Elements</th>
+                                            <th>Complex Types</th>
+                                            <th>Simple Types</th>
+                                            <th>Includes</th>
+                                            <th>Imports</th>
+                                            <th>Parse Errors</th>
+                                            <th>Actions</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="overviewTableBody">
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- JSON View -->
+            <div class="row mb-4">
+                <div class="col-12">
+                    <div class="card shadow">
+                        <div class="card-header d-flex justify-content-between align-items-center">
+                            <h5 class="card-title mb-0">
+                                <i class="bi bi-code-slash"></i> Raw JSON View
+                            </h5>
+                            <div>
+                                <button class="btn btn-sm btn-outline-secondary me-2" onclick="toggleJsonView()">
+                                    <i class="bi bi-eye"></i> Toggle View
+                                </button>
+                                <button class="btn btn-sm btn-success" onclick="downloadJson()">
+                                    <i class="bi bi-download"></i> Download JSON
+                                </button>
+                            </div>
+                        </div>
+                        <div class="card-body" id="jsonViewContainer" style="display: none;">
+                            <div class="json-viewer" id="jsonViewer"></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Schema Details Modal -->
+    <div class="modal fade details-modal" id="detailsModal" tabindex="-1">
+        <div class="modal-dialog modal-xl">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title" id="detailsModalTitle">Schema Details</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body" id="detailsModalBody">
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Scripts -->
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+    <script>
+        let analysisData = null;
+
+        // File upload handling
+        const uploadArea = document.getElementById('uploadArea');
+        const fileInput = document.getElementById('fileInput');
+        const selectedFilesDiv = document.getElementById('selectedFiles');
+        const fileList = document.getElementById('fileList');
+
+        uploadArea.addEventListener('dragover', (e) => {
+            e.preventDefault();
+            uploadArea.classList.add('dragover');
+        });
+
+        uploadArea.addEventListener('dragleave', () => {
+            uploadArea.classList.remove('dragover');
+        });
+
+        uploadArea.addEventListener('drop', (e) => {
+            e.preventDefault();
+            uploadArea.classList.remove('dragover');
+            const files = Array.from(e.dataTransfer.files).filter(file => file.name.endsWith('.xsd'));
+            handleFiles(files);
+        });
+
+        fileInput.addEventListener('change', (e) => {
+            const files = Array.from(e.target.files);
+            handleFiles(files);
+        });
+
+        function handleFiles(files) {
+            if (files.length === 0) return;
+
+            fileList.innerHTML = '';
+            files.forEach(file => {
+                const fileItem = document.createElement('div');
+                fileItem.className = 'list-group-item d-flex justify-content-between align-items-center';
+                fileItem.innerHTML = `
+                    <div>
+                        <i class="bi bi-file-earmark-code text-primary me-2"></i>
+                        <strong>${file.name}</strong>
+                        <span class="text-muted">(${(file.size / 1024).toFixed(1)} KB)</span>
+                    </div>
+                    <button class="btn btn-sm btn-outline-danger" onclick="removeFile(this)">
+                        <i class="bi bi-x"></i>
+                    </button>
+                `;
+                fileList.appendChild(fileItem);
+            });
+
+            selectedFilesDiv.style.display = 'block';
+        }
+
+        function removeFile(button) {
+            button.parentElement.remove();
+            if (fileList.children.length === 0) {
+                selectedFilesDiv.style.display = 'none';
+            }
+        }
+
+        // Form submission
+        document.getElementById('uploadForm').addEventListener('submit', async (e) => {
+            e.preventDefault();
+
+            const formData = new FormData();
+            const files = fileInput.files;
+            
+            if (files.length === 0) {
+                alert('Please select at least one XSD file to analyze.');
+                return;
+            }
+
+            for (let i = 0; i < files.length; i++) {
+                formData.append('files', files[i]);
+            }
+
+            const remoteUrls = document.getElementById('remoteUrls').value.trim();
+            if (remoteUrls) {
+                formData.append('remoteUrls', remoteUrls);
+            }
+
+            const analyzeBtn = document.getElementById('analyzeBtn');
+            const spinner = analyzeBtn.querySelector('.loading-spinner');
+            
+            analyzeBtn.disabled = true;
+            spinner.style.display = 'inline';
+            
+            try {
+                const response = await fetch('/analyze', {
+                    method: 'POST',
+                    body: formData
+                });
+
+                if (!response.ok) {
+                    const error = await response.json();
+                    throw new Error(error.details || error.error || 'Analysis failed');
+                }
+
+                analysisData = await response.json();
+                displayResults(analysisData);
+
+            } catch (error) {
+                alert('Error analyzing files: ' + error.message);
+            } finally {
+                analyzeBtn.disabled = false;
+                spinner.style.display = 'none';
+            }
+        });
+
+        function displayResults(data) {
+            // Update summary cards
+            document.getElementById('totalFiles').textContent = data.files.length;
+            document.getElementById('totalElements').textContent = 
+                data.schemas.reduce((sum, schema) => sum + schema.elements.length, 0);
+            document.getElementById('totalTypes').textContent = 
+                data.schemas.reduce((sum, schema) => sum + schema.complexTypes.length + schema.simpleTypes.length, 0);
+            document.getElementById('totalIncludes').textContent = 
+                data.schemas.reduce((sum, schema) => sum + schema.includes.length, 0);
+            document.getElementById('totalImports').textContent = 
+                data.schemas.reduce((sum, schema) => sum + schema.imports.length, 0);
+            document.getElementById('totalErrors').textContent = 
+                data.schemas.reduce((sum, schema) => sum + schema.parseErrors.length, 0);
+
+            // Show alerts for cycles and orphans
+            displayAlerts(data);
+
+            // Populate overview table
+            populateOverviewTable(data.schemas);
+
+            // Show results section
+            document.getElementById('resultsSection').style.display = 'block';
+            document.getElementById('resultsSection').scrollIntoView({ behavior: 'smooth' });
+        }
+
+        function displayAlerts(data) {
+            const alertsSection = document.getElementById('alertsSection');
+            alertsSection.innerHTML = '';
+
+            if (data.cycles.length > 0) {
+                const cycleAlert = document.createElement('div');
+                cycleAlert.className = 'alert alert-warning alert-dismissible fade show';
+                cycleAlert.innerHTML = `
+                    <i class="bi bi-exclamation-triangle"></i>
+                    <strong>Circular Dependencies Detected!</strong>
+                    Found ${data.cycles.length} cycle(s) in the schema dependencies.
+                    <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+                `;
+                alertsSection.appendChild(cycleAlert);
+            }
+
+            if (data.orphans.length > 0) {
+                const orphanAlert = document.createElement('div');
+                orphanAlert.className = 'alert alert-info alert-dismissible fade show';
+                orphanAlert.innerHTML = `
+                    <i class="bi bi-info-circle"></i>
+                    <strong>Orphaned Types Found!</strong>
+                    ${data.orphans.length} type(s) are declared but never referenced.
+                    <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+                `;
+                alertsSection.appendChild(orphanAlert);
+            }
+        }
+
+        function populateOverviewTable(schemas) {
+            const tbody = document.getElementById('overviewTableBody');
+            tbody.innerHTML = '';
+
+            schemas.forEach((schema, index) => {
+                const row = document.createElement('tr');
+                const hasErrors = schema.parseErrors.length > 0;
+                
+                row.innerHTML = `
+                    <td>
+                        <i class="bi bi-file-earmark-code text-primary me-2"></i>
+                        <strong>${schema.filename}</strong>
+                    </td>
+                    <td>
+                        <span class="badge bg-secondary">${schema.targetNamespace || 'No namespace'}</span>
+                    </td>
+                    <td><span class="badge bg-primary">${schema.elements.length}</span></td>
+                    <td><span class="badge bg-success">${schema.complexTypes.length}</span></td>
+                    <td><span class="badge bg-info">${schema.simpleTypes.length}</span></td>
+                    <td><span class="badge bg-warning">${schema.includes.length}</span></td>
+                    <td><span class="badge bg-dark">${schema.imports.length}</span></td>
+                    <td>
+                        ${hasErrors ? 
+                            `<span class="parse-error">Yes (${schema.parseErrors.length})</span>` : 
+                            '<span class="text-success">No</span>'
+                        }
+                    </td>
+                    <td>
+                        <button class="btn btn-sm btn-outline-primary" onclick="showDetails(${index})">
+                            <i class="bi bi-eye"></i> Details
+                        </button>
+                    </td>
+                `;
+
+                if (hasErrors) {
+                    row.classList.add('table-danger');
+                }
+
+                tbody.appendChild(row);
+            });
+        }
+
+        function showDetails(index) {
+            const schema = analysisData.schemas[index];
+            const modal = new bootstrap.Modal(document.getElementById('detailsModal'));
+            
+            document.getElementById('detailsModalTitle').textContent = `Schema Details: ${schema.filename}`;
+            
+            const modalBody = document.getElementById('detailsModalBody');
+            modalBody.innerHTML = `
+                <div class="row">
+                    <div class="col-md-6">
+                        <h6><i class="bi bi-info-circle"></i> Basic Info</h6>
+                        <table class="table table-sm">
+                            <tr><td><strong>Filename:</strong></td><td>${schema.filename}</td></tr>
+                            <tr><td><strong>Target Namespace:</strong></td><td>${schema.targetNamespace || 'None'}</td></tr>
+                            <tr><td><strong>Parse Errors:</strong></td><td>${schema.parseErrors.length}</td></tr>
+                        </table>
+
+                        ${schema.parseErrors.length > 0 ? `
+                            <h6 class="text-danger"><i class="bi bi-exclamation-circle"></i> Parse Errors</h6>
+                            <div class="alert alert-danger">
+                                <ul class="mb-0">
+                                    ${schema.parseErrors.map(error => `<li>${escapeHtml(error)}</li>`).join('')}
+                                </ul>
+                            </div>
+                        ` : ''}
+
+                        <h6><i class="bi bi-link"></i> Includes</h6>
+                        <div class="mb-3">
+                            ${schema.includes.length > 0 ? 
+                                `<ul class="list-group list-group-flush">
+                                    ${schema.includes.map(include => `
+                                        <li class="list-group-item d-flex justify-content-between">
+                                            <span>${escapeHtml(include)}</span>
+                                            <span class="badge ${isResolved(include, analysisData.files) ? 'bg-success' : 'bg-danger'}">
+                                                ${isResolved(include, analysisData.files) ? 'Resolved' : 'Unresolved'}
+                                            </span>
+                                        </li>
+                                    `).join('')}
+                                </ul>` :
+                                '<p class="text-muted">No includes</p>'
+                            }
+                        </div>
+
+                        <h6><i class="bi bi-box-arrow-in-right"></i> Imports</h6>
+                        <div class="mb-3">
+                            ${schema.imports.length > 0 ? 
+                                `<ul class="list-group list-group-flush">
+                                    ${schema.imports.map(imp => `
+                                        <li class="list-group-item">
+                                            <strong>Namespace:</strong> ${escapeHtml(imp.namespace || 'None')}<br>
+                                            <strong>Location:</strong> ${escapeHtml(imp.schemaLocation || 'None')}
+                                            ${imp.schemaLocation ? `
+                                                <span class="badge ${isResolved(imp.schemaLocation, analysisData.files) ? 'bg-success' : 'bg-danger'} ms-2">
+                                                    ${isResolved(imp.schemaLocation, analysisData.files) ? 'Resolved' : 'Unresolved'}
+                                                </span>
+                                            ` : ''}
+                                        </li>
+                                    `).join('')}
+                                </ul>` :
+                                '<p class="text-muted">No imports</p>'
+                            }
+                        </div>
+                    </div>
+
+                    <div class="col-md-6">
+                        <h6><i class="bi bi-list-ul"></i> Elements</h6>
+                        <div class="mb-3">
+                            ${schema.elements.length > 0 ? 
+                                `<div class="table-responsive">
+                                    <table class="table table-sm table-striped">
+                                        <thead>
+                                            <tr><th>Name</th><th>Type</th><th>Occurs</th></tr>
+                                        </thead>
+                                        <tbody>
+                                            ${schema.elements.map(elem => `
+                                                <tr>
+                                                    <td><code>${escapeHtml(elem.name)}</code></td>
+                                                    <td><code>${escapeHtml(elem.type || 'None')}</code></td>
+                                                    <td>${elem.minOccurs || 1}..${elem.maxOccurs || 'unbounded'}</td>
+                                                </tr>
+                                            `).join('')}
+                                        </tbody>
+                                    </table>
+                                </div>` :
+                                '<p class="text-muted">No elements</p>'
+                            }
+                        </div>
+
+                        <h6><i class="bi bi-diagram-3"></i> Complex Types</h6>
+                        <div class="mb-3">
+                            ${schema.complexTypes.length > 0 ? 
+                                `<ul class="list-group list-group-flush">
+                                    ${schema.complexTypes.map(type => `
+                                        <li class="list-group-item">
+                                            <code>${escapeHtml(type.name)}</code>
+                                            ${analysisData.orphans.includes(type.name) ? 
+                                                '<span class="badge bg-warning ms-2">Orphan</span>' : ''
+                                            }
+                                        </li>
+                                    `).join('')}
+                                </ul>` :
+                                '<p class="text-muted">No complex types</p>'
+                            }
+                        </div>
+
+                        <h6><i class="bi bi-diagram-2"></i> Simple Types</h6>
+                        <div class="mb-3">
+                            ${schema.simpleTypes.length > 0 ? 
+                                `<ul class="list-group list-group-flush">
+                                    ${schema.simpleTypes.map(type => `
+                                        <li class="list-group-item">
+                                            <code>${escapeHtml(type.name)}</code>
+                                            ${analysisData.orphans.includes(type.name) ? 
+                                                '<span class="badge bg-warning ms-2">Orphan</span>' : ''
+                                            }
+                                        </li>
+                                    `).join('')}
+                                </ul>` :
+                                '<p class="text-muted">No simple types</p>'
+                            }
+                        </div>
+                    </div>
+                </div>
+            `;
+
+            modal.show();
+        }
+
+        function isResolved(reference, allFiles) {
+            return allFiles.some(file => 
+                file === reference || 
+                file.split('/').pop() === reference.split('/').pop()
+            );
+        }
+
+        function toggleJsonView() {
+            const container = document.getElementById('jsonViewContainer');
+            const viewer = document.getElementById('jsonViewer');
+            
+            if (container.style.display === 'none') {
+                if (!viewer.textContent) {
+                    viewer.textContent = JSON.stringify(analysisData, null, 2);
+                }
+                container.style.display = 'block';
+            } else {
+                container.style.display = 'none';
+            }
+        }
+
+        function downloadJson() {
+            if (!analysisData) return;
+
+            const dataStr = JSON.stringify(analysisData, null, 2);
+            const dataBlob = new Blob([dataStr], { type: 'application/json' });
+            const url = URL.createObjectURL(dataBlob);
+            
+            const link = document.createElement('a');
+            link.href = url;
+            link.download = `xsd-analysis-${new Date().toISOString().slice(0, 10)}.json`;
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+            URL.revokeObjectURL(url);
+        }
+
+        function exportTableToCSV() {
+            if (!analysisData) return;
+
+            const csvContent = [
+                ['Filename', 'Target Namespace', 'Elements', 'Complex Types', 'Simple Types', 'Includes', 'Imports', 'Parse Errors'],
+                ...analysisData.schemas.map(schema => [
+                    schema.filename,
+                    schema.targetNamespace || '',
+                    schema.elements.length,
+                    schema.complexTypes.length,
+                    schema.simpleTypes.length,
+                    schema.includes.length,
+                    schema.imports.length,
+                    schema.parseErrors.length
+                ])
+            ].map(row => row.map(cell => `"${cell}"`).join(',')).join('\n');
+
+            const blob = new Blob([csvContent], { type: 'text/csv' });
+            const url = URL.createObjectURL(blob);
+            
+            const link = document.createElement('a');
+            link.href = url;
+            link.download = `xsd-overview-${new Date().toISOString().slice(0, 10)}.csv`;
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+            URL.revokeObjectURL(url);
+        }
+
+        function escapeHtml(text) {
+            const div = document.createElement('div');
+            div.textContent = text;
+            return div.innerHTML;
+        }
+    </script>
+</body>
+</html>

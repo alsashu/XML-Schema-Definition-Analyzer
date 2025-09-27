@@ -1,0 +1,20 @@
+{
+  "name": "xsd-analyzer",
+  "version": "1.0.0",
+  "description": "XSD Schema Analyzer - Parse and analyze XSD files with dependency tracking",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node server.js"
+  },
+  "dependencies": {
+    "express": "^4.18.2",
+    "formidable": "^2.1.1",
+    "fast-xml-parser": "^4.3.2",
+    "cors": "^2.8.5",
+    "axios": "^1.6.0"
+  },
+  "keywords": ["xsd", "xml", "schema", "analyzer"],
+  "author": "",
+  "license": "MIT"
+}
